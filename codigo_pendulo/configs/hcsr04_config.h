@@ -1,0 +1,9 @@
+#pragma once
+#define HCSR04_GPIO_TRIG 18u
+#define HCSR04_GPIO_ECHO 19u
+#define HCSR04_TRIGGER_US 10u
+#define HCSR04_PERIOD_US 65000u
+#define HCSR04_TIMEOUT_US 30000u
+#define HCSR04_SOUND_M_S 343.0f
+#define HCSR04_MIN_CM 2.0f
+#define HCSR04_MAX_CM 400.0f
