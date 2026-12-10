@@ -3,9 +3,15 @@
 #include "pico/stdlib.h"
 #include "hardware/pwm.h"
 #include "hardware/clocks.h"
+#ifndef MOTOR_PID_DIRECT
+#define MOTOR_PID_DIRECT 0
+#endif
 static int target, applied, direction;
 static bool armed, waiting;
-static uint64_t last_command, last_step, stopped_at;
+static uint64_t last_command, stopped_at;
+#if !MOTOR_PID_DIRECT
+static uint64_t last_step;
+#endif
 static uint16_t top;
 static void output(unsigned duty) {
     pwm_set_gpio_level(MOTOR_GPIO_PWM, (uint16_t)(((uint32_t)(top+1u)*duty)/100u));
@@ -38,23 +44,49 @@ void motor_set_command(int duty) {
 void motor_poll(void) {
     uint64_t now=time_us_64();
     if(!armed)return;
+#if MOTOR_COMMAND_TIMEOUT_US > 0u
     if(now-last_command>=MOTOR_COMMAND_TIMEOUT_US){motor_stop();return;}
+#endif
     if(!target){if(applied){disable_output();stopped_at=now;}waiting=false;return;}
     int desired=target<0?-1:1;
+#if MOTOR_PID_DIRECT
+    // Solo main_pid: sin rampa de software de 1 % cada 50 ms.
+    // Al invertir, quitar PWM y EN; esperar sin bloquear antes de F/R.
     if(desired!=direction){
         if(applied){disable_output();stopped_at=now;}
-        waiting=true;
-        if(now-stopped_at<MOTOR_REVERSE_WAIT_US)return;
-        direction=desired;gpio_put(MOTOR_GPIO_DIR,direction<0 ? MOTOR_DIR_REVERSE_LEVEL : MOTOR_DIR_FORWARD_LEVEL);waiting=false;
-        last_step=now;return;
+        if(now-stopped_at<PID_MOTOR_REVERSE_US){waiting=true;return;}
+        direction=desired;
+        gpio_put(MOTOR_GPIO_DIR,direction<0 ? MOTOR_DIR_REVERSE_LEVEL : MOTOR_DIR_FORWARD_LEVEL);
     }
     waiting=false;
+    output((unsigned)(target<0?-target:target));
+    gpio_put(MOTOR_GPIO_EN,MOTOR_EN_RUN_LEVEL);
+    applied=target;
+    return;
+#else
+    if(desired!=direction){
+        if(applied)disable_output();
+        direction=desired;
+        gpio_put(MOTOR_GPIO_DIR,direction<0 ? MOTOR_DIR_REVERSE_LEVEL : MOTOR_DIR_FORWARD_LEVEL);
+        waiting=false;
+        stopped_at=now;
+        last_step=now;
+        int goal=target<0?-target:target;
+        gpio_put(MOTOR_GPIO_EN,MOTOR_EN_RUN_LEVEL);
+        output((unsigned)goal);
+        applied=direction*goal;
+        return;
+    }
+    waiting=false;
+#if MOTOR_REVERSE_WAIT_US > 0
     if(now-stopped_at<MOTOR_REVERSE_WAIT_US)return;
+#endif
     if(now-last_step<MOTOR_RAMP_PERIOD_US)return;
     last_step=now;
     int mag=applied<0?-applied:applied, goal=target<0?-target:target;
     if(mag<goal){mag+=MOTOR_RAMP_STEP;if(mag>goal)mag=goal;}
     else if(mag>goal){mag-=MOTOR_RAMP_STEP;if(mag<goal)mag=goal;}
     gpio_put(MOTOR_GPIO_EN,MOTOR_EN_RUN_LEVEL);output((unsigned)mag);applied=direction*mag;
+#endif
 }
 motor_sample_t motor_get_sample(void){return (motor_sample_t){target,applied,armed,waiting};}
