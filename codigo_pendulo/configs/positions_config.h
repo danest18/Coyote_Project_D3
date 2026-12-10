@@ -4,7 +4,7 @@
 // LIMITES DE DESPLAZAMIENTO
 // =================================================
 
-#define POSITION_MIN_CM              17.0f
+#define POSITION_MIN_CM              25.0f
 #define POSITION_MAX_CM              50.0f
 
 #define POSITION_DEFAULT_CM          33.5f
