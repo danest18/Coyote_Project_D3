@@ -1,11 +1,50 @@
-# Firmware V4 - RP2040 / Pico 1
+# Firmware del pendulo invertido simple - PID
 
-Seleccionar uno de los cuatro targets. Alternativa: cmake -S . -B build -DPICO_SDK_PATH=/ruta/pico-sdk; cmake --build build --target test_hcsr04. Cargar el UF2 correspondiente mediante BOOTSEL. TinyUSB debe estar disponible en el SDK. No activar stdio USB adicional.
+Basado en el ZIP proporcionado con main_oscilacion. Se conservan pruebas y drivers
+Omron, VL53L0X, USB y control de posicion. Se elimina el main HC-SR04 obsoleto y
+las reservas AS5600. El ejecutable integrado para equilibrio es `main_pid`.
 
-Targets: test_omron (solo encoder), test_hcsr04 (solo ultrasonido), test_motor (solo motor), Double_Inverted_Pendulum (ambos sensores, motor excluido). Cada target tiene un main independiente y comparte drivers y comunicacion. No compilar todos los mains en un mismo ejecutable. Los ENABLE se asignan por target en CMake, los parametros en configs/*.h.
+## Compilacion
+Conservar pico_sdk_import.cmake y .vscode. Borrar cache/build anterior y configurar
+con Pico SDK 2.3.1. Compilar `cmake --build build --target main_pid` y cargar
+`main_pid.uf2`. El target Double_Inverted_Pendulum conserva su diagnostico previo.
 
-Omron: GP16/17, pullups externos 2.2k a 3.3V, alimentacion 5V y GND comun. z calibra con eje inmovil. PPR 600 provisional.
-HC-SR04: VCC 5V, GND comun, TRIG GP18 con 10k a GND; ECHO a 2.2k serie, nodo GP19 con 3.3k a GND (3V nominal). No conectar ECHO directo. Medicion cada 65ms, timeout 30ms, 343m/s. Estados 0 pendiente, 1 valido, 2 timeout, 3 flancos invalidos, 4 fuera de rango, 5 ECHO alto antes del disparo. Distancia al reflector, no posicion calibrada del carro. ISR guarda banderas y tiempos, polling calcula distancia. Pulso TRIG minimo 10us, puede alargarse por latencia del bucle. Resolucion temporal limitada por latencia IRQ. No usar como unico sensor de seguridad o realimentacion rapida.
-Motor: GP15 SV PWM 2kHz, GP13 F/R, GP14 EN. BRK abierto. EN y F/R requieren interfaz de cierre a COM verificada (GPIO alto activa transistor); no conectar directamente sin verificar tension/corriente. SV 5V segun especificacion aportada; usar adaptador compatible, aunque prueba anterior con 3.3V funciono. Probar desacoplado, corte fisico disponible. e arma, f/r consigna +/-10%, +/- ajustan consigna firmada, k renueva timeout 10s, 0 consigna cero, x/b desarman (sin freno activo). Limite 50%, rampa 1%/50ms, inversion espera 2s sin confirmar parada fisica. USB desconectado ordena parada. No es sistema de seguridad certificado. Mantener driver sin alimentacion al probar sensores.
+## Pines y calibracion
+Motor F/R GP13, EN GP14 activo bajo, SV GP15 PWM 2 kHz. Forward (positivo en
+motor.c) disminuye distancia; Reverse la aumenta. Omron GP16/17, 2000 PPR
+configurados, 8000 cuentas/vuelta (verificar etiqueta y giro real). ToF GP18/19
+I2C1, GPIO1 activo bajo GP20. Sin cambios electricos. El eje se supone 7 cm mas
+lejos del sensor que la pared. Limites pared 25-50 cm; centro 37.5 cm; guarda 1 cm.
+Medir centro, limites y signo del desplazamiento. Confirmar que EN queda inactivo
+al arrancar. Probar respuestas y frenado del driver a baja potencia; BRK no conectado.
 
-AS5600 reservado GP6/7; no implementado. No hay finales de carrera ni controlador.
+## Uso
+Motor inicialmente desarmado. Con carro centrado y pendulo inmovil hacia arriba,
+mandar z. Inclinar a mano con motor OFF hacia distancia creciente: A debe aumentar;
+si no, invertir PID_ANGLE_SIGN. Comprobar que abajo mide aproximadamente +/-180.
+Volver a calibrar arriba. Sostener cerca de la vertical (5 grados max), mandar e.
+x/0 desarma, +/- ajusta el limite PWM, 1-5 fijan 10-50%, m maximo, s estado, h ayuda.
+No hay swing-up ni rearranque automatico. Para sintonizar cambiar configs/pid_config.h.
+
+Telemetria CSV cada 20 ms (si hay espacio USB):
+t [ms desde arranque, uint32], A [deg], W [deg/s], D [cm pared cruda, -1 si invalida],
+DF [cm pared filtrada, -1 si caduca], AX [cm al eje, -1 si caduca],
+V [cm/s], R [deg referencia], U [PWM solicitado con signo],
+PWM [aplicado con signo], STATUS. RUN/OFF/ZERO/ENC/TOF/LIM/ANGLE/LATE.
+Los 7 cm se suman para axis_cm; x_cm es relativo al centro.
+
+## Control
+PID angular a 200 Hz nominal, dt real; derivada filtrada de cuentas Omron.
+Referencia de angulo = saturar(-KX*x-KV*v, +/-3 grados). Integrador limitado;
+Ki=0 inicialmente. Ganancias provisionales, no sintonizadas; ensayar con KX=KV=0
+primero si se necesita aislar el PD. Distancia: datos validos del driver y 15-60 cm,
+mediana de 3, EMA alpha 0.5, derivada filtrada en cada muestra nueva. Si no hay
+medicion aceptada por 150 ms, detener. Se detiene por angulo >15 grados, limite
+mediana o filtrada (26-49 cm), error Omron, desconexion USB o retraso del lazo.
+
+Solo main_pid omite la rampa de software; espera electrica de 20 ms al invertir.
+No garantiza parada mecanica ni que el driver admita inversiones rapidas. Medir
+latencia de inversion, zona muerta, velocidad/aceleracion y distancia de frenado;
+ajustar guarda y limite PWM. El BLD120A ordena velocidad, no fuerza; no se garantiza
+estabilidad. Usar finales de carrera/corte fisico, no confiar solo en ToF o USB.
+No se incluyen binarios ni build de Windows. No compilado con Pico SDK real.

@@ -1,6 +1,6 @@
 #include "config.h"
 #include "drivers/encoder_omron.h"
-#include "drivers/hcsr04.h"
+#include "drivers/vl53l0x.h"
 #include "drivers/motor.h"
 #include "communication/usb_serial.h"
 #include "app/commands.h"
@@ -12,16 +12,16 @@ int main(void){
 #if ENABLE_OMRON
     encoder_omron_init();
 #endif
-#if ENABLE_HCSR04
-    hcsr04_init();
+#if ENABLE_VL53L0X
+    vl53l0x_init();
 #endif
     usb_serial_init();telemetry_init();
     while(true){
 #if ENABLE_OMRON
         encoder_omron_poll();
 #endif
-#if ENABLE_HCSR04
-        hcsr04_poll();
+#if ENABLE_VL53L0X
+        vl53l0x_poll();
 #endif
         usb_serial_poll();
 #if ENABLE_MOTOR
