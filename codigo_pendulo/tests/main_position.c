@@ -10,7 +10,7 @@
 #include "configs/positions_config.h"
 
 #include "drivers/motor.h"
-#include "drivers/hcsr04.h"
+#include "drivers/vl53l0x.h"
 
 #include "control/position_control.h"
 
@@ -84,8 +84,8 @@ static void print_status(void)
     motor_sample_t m =
         motor_get_sample();
 
-    hcsr04_sample_t h =
-        hcsr04_get_sample();
+    vl53l0x_sample_t h =
+        vl53l0x_get_sample();
 
     char line[64];
 
@@ -93,7 +93,7 @@ static void print_status(void)
         time_us_64() - h.timestamp_us >
         POSITION_SENSOR_TIMEOUT_US)
     {
-        send_text("HC-SR04: medicion invalida\r\n");
+        send_text("VL53L0X: medicion invalida\r\n");
         return;
     }
 
@@ -403,7 +403,7 @@ int main(void)
 
     // Inicializar sensor
 
-    hcsr04_init();
+    vl53l0x_init();
 
     // Inicializar controlador
 
@@ -417,7 +417,7 @@ int main(void)
     {
         // Adquisicion del sensor
 
-        hcsr04_poll();
+        vl53l0x_poll();
 
         // Comunicacion USB
 
