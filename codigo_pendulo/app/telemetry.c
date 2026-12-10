@@ -2,7 +2,7 @@
 #include "config.h"
 #include "communication/usb_serial.h"
 #include "drivers/encoder_omron.h"
-#include "drivers/hcsr04.h"
+#include "drivers/vl53l0x.h"
 #include "drivers/motor.h"
 #include "pico/stdlib.h"
 #include <stdio.h>
@@ -20,20 +20,10 @@ void telemetry_poll(void){
     else n=0;
     send(line,n);
 #endif
-#if ENABLE_HCSR04
-    hcsr04_sample_t h=hcsr04_get_sample();
-    if(h.valid)n=snprintf(line,sizeof line,"Distancia: %.2f cm | Echo: %lu us\r\n",(double)h.distance_cm,(unsigned long)h.echo_us);
-    else {
-        const char *reason="pendiente";
-        switch(h.status){
-            case HCSR04_TIMEOUT: reason="timeout";break;
-            case HCSR04_BAD_EDGE: reason="flancos invalidos";break;
-            case HCSR04_RANGE: reason="fuera de rango";break;
-            case HCSR04_ECHO_HIGH: reason="ECHO alto";break;
-            default: break;
-        }
-        n=snprintf(line,sizeof line,"HC-SR04: %s\r\n",reason);
-    }
+#if ENABLE_VL53L0X
+    vl53l0x_sample_t h=vl53l0x_get_sample();
+    if(h.valid)n=snprintf(line,sizeof line,"ToF: %.2f cm | T: %lu us\r\n",(double)h.distance_cm,(unsigned long)h.period_us);
+    else n=snprintf(line,sizeof line,"ToF: error %d | raw %u\r\n",h.status,(unsigned)h.range_status);
     send(line,n);
 #endif
 #if ENABLE_MOTOR
