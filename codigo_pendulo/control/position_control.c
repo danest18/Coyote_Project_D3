@@ -1,6 +1,6 @@
 #include "control/position_control.h"
 #include "configs/positions_config.h"
-#include "drivers/hcsr04.h"
+#include "drivers/vl53l0x.h"
 #include "drivers/motor.h"
 #include "pico/stdlib.h"
 #include <math.h>
@@ -33,8 +33,8 @@ bool position_control_set_target(float target)
     if (!isfinite(target) || target < POSITION_MIN_CM || target > POSITION_MAX_CM)
         return false;
     target_cm = target;
-    if (status == POSITION_REACHED)
-        status = POSITION_MOVING;
+    if (enabled)
+        move_started = time_us_64();
     return true;
 }
 
@@ -49,10 +49,10 @@ void position_control_set_duty_limit(int duty)
 
 bool position_control_start(void)
 {
-    hcsr04_sample_t h = hcsr04_get_sample();
-    if (!h.valid)
+    vl53l0x_sample_t h = vl53l0x_get_sample();
+    if (!h.valid || time_us_64() - h.timestamp_us > POSITION_SENSOR_TIMEOUT_US)
     {
-        status = POSITION_SENSOR_FAULT;
+        stop_internal(POSITION_SENSOR_FAULT);
         return false;
     }
     motor_arm();
@@ -73,7 +73,7 @@ void position_control_poll(void)
         return;
 
     uint64_t now = time_us_64();
-    hcsr04_sample_t h = hcsr04_get_sample();
+    vl53l0x_sample_t h = vl53l0x_get_sample();
 
     if (!h.valid || now - h.timestamp_us > POSITION_SENSOR_TIMEOUT_US)
     {
@@ -82,12 +82,10 @@ void position_control_poll(void)
     }
 
     float measured = h.distance_cm;
-    if (measured < POSITION_MIN_CM - POSITION_LIMIT_GUARD_CM ||
-        measured > POSITION_MAX_CM + POSITION_LIMIT_GUARD_CM)
-    {
-        stop_internal(POSITION_LIMIT_FAULT);
-        return;
-    }
+    bool outside_limits = measured < POSITION_MIN_CM || measured > POSITION_MAX_CM;
+
+    if (outside_limits)
+        status = POSITION_LIMIT_FAULT;
 
     if (now - move_started > POSITION_MOVE_TIMEOUT_US)
     {
@@ -98,8 +96,7 @@ void position_control_poll(void)
     float error = measured - target_cm;
     if (fabsf(error) <= POSITION_TOLERANCE_CM)
     {
-        motor_set_command(0);
-        status = POSITION_REACHED;
+        stop_internal(POSITION_REACHED);
         return;
     }
 
@@ -115,12 +112,12 @@ void position_control_poll(void)
         command = -POSITION_MIN_DUTY;
 
     motor_set_command(command);
-    status = POSITION_MOVING;
+    status = outside_limits ? POSITION_LIMIT_FAULT : POSITION_MOVING;
 }
 
 position_sample_t position_control_get_sample(void)
 {
-    hcsr04_sample_t h = hcsr04_get_sample();
+    vl53l0x_sample_t h = vl53l0x_get_sample();
     float measured = h.valid ? h.distance_cm : 0.0f;
 
     position_sample_t sample;
